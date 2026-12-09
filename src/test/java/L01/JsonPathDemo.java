@@ -18,7 +18,7 @@ public class JsonPathDemo {
 		
 		JsonPath jpath = new JsonPath(response);
 		System.out.println(jpath.getString("name[0]"));
-		//System.out.println(jpath.getInt("data[0].year"));
+		System.out.println(jpath.getInt("data.year[5]"));
 		System.out.println(jpath.getList("name"));
 		
 	}
