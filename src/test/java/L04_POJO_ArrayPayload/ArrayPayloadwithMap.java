@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.restassured.RestAssured;
-import static io.restassured.RestAssured.*;
+
 
 public class ArrayPayloadwithMap {
 
@@ -39,7 +39,8 @@ public class ArrayPayloadwithMap {
 	List jsonArrayPayload = Arrays.asList(bookingOne, bookingTwo);
 	
 	RestAssured.baseURI = "https://restful-booker.herokuapp.com/";
-	given()
+	
+	RestAssured.given()
 		.contentType("application/json")
 		.body(jsonArrayPayload)
 	.when()
