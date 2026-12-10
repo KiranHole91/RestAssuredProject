@@ -11,16 +11,7 @@ public class PostReq {
 		RestAssured.baseURI = "https://api.restful-api.dev";
 		
 		given().contentType("application/json")
-				.body("{\r\n"
-						+ "    \"id\": \"7\",\r\n"
-						+ "    \"name\": \"Acer Predator\",\r\n"
-						+ "    \"data\": {\r\n"
-						+ "        \"year\": 2015,\r\n"
-						+ "        \"price\": 50000,\r\n"
-						+ "        \"CPU model\": \"Intel Core i9\",\r\n"
-						+ "        \"Hard disk size\": \"1 TB\"\r\n"
-						+ "    }\r\n"
-						+ "}")
+				.body("{\"id\":\"7\",\"name\":\"Apple MacBook Pro 16\",\"data\":{\"year\":2019,\"price\":1849.99,\"CPU model\":\"Intel Core i9\",\"Hard disk size\":\"1 TB\"}}")
 		.when().post("/objects")
 		.then().log().all()
 				.statusCode(200)
