@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "title": "MacBook Product",
+  "type": "object",
+  "required": ["id", "name", "data"],
+  "properties": {
+    "id":   { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "data": {
+      "type": "object",
+      "required": ["year", "price", "CPU model", "Hard disk size"],
+      "properties": {
+        "year":           { "type": "integer", "minimum": 1900 },
+        "price":          { "type": "number",  "minimum": 0 },
+        "CPU model":      { "type": "string",  "minLength": 1 },
+        "Hard disk size": { "type": "string",  "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
