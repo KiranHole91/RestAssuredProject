@@ -1,33 +1,50 @@
 package E2E_GitHub;
 
+import io.restassured.RestAssured;
 import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.filter.log.LogDetail;
 import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
+import org.testng.Assert;
+import org.testng.SkipException;
+import org.testng.annotations.AfterClass;
+import org.testng.annotations.BeforeClass;
+import org.testng.annotations.Test;
+
+import java.util.HashMap;
+import java.util.Map;
+
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
 
-import org.json.JSONObject;
-
 /**
- * GitHub E2E (plain main): Get user -> Create repo -> Get repo -> Delete repo -> Verify 404
+ * GitHub E2E: Get user -> Create repo -> Get repo -> Delete repo -> Verify 404
+ *
+ * Token: set env variable GITHUB_TOKEN (or pass -Dgithub.token=xxx)
+ *   Classic PAT      : scopes "repo" + "delete_repo"
+ *   Fine-grained PAT : Repository permissions -> Administration: Read and write
  */
 public class GitHubRepoE2E {
 
     private static final String BASE_URI = "https://api.github.com";
     private static final String API_VERSION = "2026-03-10";
 
-    private static RequestSpecification spec;
-    private static String owner;
-    private static String repoName;
-    private static boolean repoCreated = false;
-    private static boolean repoDeleted = false;
+    private RequestSpecification spec;
+    private String owner;
+    private String repoName;
+    private boolean repoDeleted = false;
 
-    public static void main(String[] args) {
-        String token = System.getenv("GITHUB_TOKEN");
-     
+    @BeforeClass
+    public void setup() {
+        String token = System.getProperty("github.token", System.getenv("GITHUB_TOKEN"));
+        if (token == null || token.isBlank()) {
+            throw new SkipException("GITHUB_TOKEN not set - skipping GitHub E2E");
+        }
 
-        repoName = "ra-e2e-" + System.currentTimeMillis();   // unique every run
+        // Unique name every run -> no 422 "name already exists" on reruns
+        repoName = "ra-e2e-" + System.currentTimeMillis();
 
         spec = new RequestSpecBuilder()
                 .setBaseUri(BASE_URI)
@@ -35,22 +52,15 @@ public class GitHubRepoE2E {
                 .addHeader("Accept", "application/vnd.github+json")
                 .addHeader("X-GitHub-Api-Version", API_VERSION)
                 .setContentType(ContentType.JSON)
+                .log(LogDetail.METHOD)
+                .log(LogDetail.URI)
                 .build();
 
-        try {
-            getAuthenticatedUser();
-            createRepo();
-            getRepo();
-            deleteRepo();
-            verifyRepoDeleted();
-            System.out.println("\nE2E PASSED");
-        } catch (AssertionError e) {
-            System.out.println("\nE2E FAILED: " + e.getMessage());
-        } 
+        RestAssured.enableLoggingOfRequestAndResponseIfValidationFails();
     }
 
-    // Step 1: GET /user -> get owner login
-    private static void getAuthenticatedUser() {
+    @Test(priority = 1)
+    public void getAuthenticatedUser() {
         owner = given()
                     .spec(spec)
                 .when()
@@ -60,17 +70,20 @@ public class GitHubRepoE2E {
                     .body("login", notNullValue())
                     .extract().path("login");
 
-        System.out.println("Step 1 PASS - Owner: " + owner);
+        System.out.println("Owner: " + owner);
     }
 
-    // Step 2: POST /user/repos -> 201
-    private static void createRepo() {
-        JSONObject obj = new JSONObject();
-        obj.put("name", repoName);
+    @Test(priority = 2, dependsOnMethods = "getAuthenticatedUser")
+    public void createRepo() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", repoName);
+        body.put("description", "Created by Rest Assured E2E test");
+        body.put("private", true);
+        body.put("auto_init", true);
 
-        String url = given()
+        Response res = given()
                     .spec(spec)
-                    .body(obj)
+                    .body(body)
                 .when()
                     .post("/user/repos")
                 .then()
@@ -78,14 +91,13 @@ public class GitHubRepoE2E {
                     .body("name", equalTo(repoName))
                     .body("owner.login", equalTo(owner))
                     .body("private", equalTo(true))
-                    .extract().path("html_url");
+                    .extract().response();
 
-        repoCreated = true;
-        System.out.println("Step 2 PASS - Created: " + url);
+        System.out.println("Created: " + res.path("html_url"));
     }
 
-    // Step 3: GET /repos/{owner}/{repo} -> 200
-    private static void getRepo() {
+    @Test(priority = 3, dependsOnMethods = "createRepo")
+    public void getRepo() {
         given()
             .spec(spec)
             .pathParam("owner", owner)
@@ -94,13 +106,12 @@ public class GitHubRepoE2E {
             .get("/repos/{owner}/{repo}")
         .then()
             .statusCode(200)
-            .body("full_name", equalTo(owner + "/" + repoName));
-
-        System.out.println("Step 3 PASS - Repo exists");
+            .body("full_name", equalTo(owner + "/" + repoName))
+            .body("description", equalTo("Created by Rest Assured E2E test"));
     }
 
-    // Step 4: DELETE /repos/{owner}/{repo} -> 204
-    private static void deleteRepo() {
+    @Test(priority = 4, dependsOnMethods = "getRepo")
+    public void deleteRepo() {
         int status = given()
                     .spec(spec)
                     .pathParam("owner", owner)
@@ -111,18 +122,14 @@ public class GitHubRepoE2E {
                     .extract().statusCode();
 
         if (status == 403) {
-            throw new AssertionError("Delete got 403 - token missing 'delete_repo' scope / Administration write");
+            Assert.fail("403 on delete - token is missing 'delete_repo' scope / Administration write permission");
         }
-        if (status != 204) {
-            throw new AssertionError("Delete expected 204 but got " + status);
-        }
-
+        Assert.assertEquals(status, 204, "Delete should return 204 No Content");
         repoDeleted = true;
-        System.out.println("Step 4 PASS - Deleted (204)");
     }
 
-    // Step 5: GET again -> 404
-    private static void verifyRepoDeleted() {
+    @Test(priority = 5, dependsOnMethods = "deleteRepo")
+    public void verifyRepoDeleted() {
         given()
             .spec(spec)
             .pathParam("owner", owner)
@@ -131,10 +138,22 @@ public class GitHubRepoE2E {
             .get("/repos/{owner}/{repo}")
         .then()
             .statusCode(404);
-
-        System.out.println("Step 5 PASS - Repo not found (404)");
     }
 
-    
-    
+    /** Safety net: if a middle step failed, don't leave junk repos in your account. */
+    @AfterClass(alwaysRun = true)
+    public void cleanup() {
+        if (spec == null || owner == null || repoDeleted) return;
+
+        int status = given()
+                    .spec(spec)
+                    .pathParam("owner", owner)
+                    .pathParam("repo", repoName)
+                .when()
+                    .delete("/repos/{owner}/{repo}")
+                .then()
+                    .extract().statusCode();
+
+        System.out.println("Cleanup delete of " + repoName + " -> " + status);
+    }
 }
